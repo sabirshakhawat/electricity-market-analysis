@@ -1,17 +1,93 @@
--- Which geographies have the highest commercial price in the latest month?
-select state_name, price_rank, price_cents_per_kwh, benchmark_gap, price_yoy_pct
+-- 1. Where are commercial prices highest in the latest reported month?
+-- The scorecard calculates tied ranks and the gap to the matching benchmark.
+select month_start, state_code, state_name, price_rank, price_cents_per_kwh,
+       benchmark_gap
 from eia_latest_scorecard
 where sector_code = 'COM'
-order by price_rank, state_name;
+order by price_rank, state_code;
 
--- Which commercial prices are rising fastest, compared to the same month a year ago?
-select state_name, month_start, price_cents_per_kwh, prior_year_price, price_yoy_pct
+-- 2. Which ten geographies had the largest commercial price increases?
+select month_start, state_code, state_name, price_cents_per_kwh,
+       prior_year_price, price_yoy_pct
 from eia_latest_scorecard
-where sector_code = 'COM' and price_yoy_pct is not null
-order by price_yoy_pct desc, state_name
+where sector_code = 'COM' and price_yoy_pct > 0
+order by price_yoy_pct desc, state_code
 limit 10;
 
--- Compare the sales-weighted price across customer sectors over time.
-select month_start, sector_code, weighted_price_cents_per_kwh, price_yoy_pct
+-- 3. How do commercial electricity sales vary by calendar month across years?
+-- SUM is the total sold across the 50 states and DC, in million kWh. The
+-- month number makes January comparable across years. Incomplete totals stay
+-- null, and coverage makes the reason visible to Tableau or a SQL reader.
+with monthly_sales as (
+    select month_start, count(*) as source_rows,
+           count(distinct case when sales_million_kwh is not null
+                               then state_code end) as geographies_reporting,
+           sum(sales_million_kwh) as sales_million_kwh
+    from eia_retail_monthly
+    where sector_code = 'COM'
+    group by month_start
+)
+select month_start, year(month_start) as calendar_year,
+       month(month_start) as calendar_month, geographies_reporting,
+       case when source_rows = 51 and geographies_reporting = 51
+            then sales_million_kwh end as commercial_sales_million_kwh
+from monthly_sales
+order by calendar_month, calendar_year;
+
+-- 4. Which commercial prices varied most over the last 12 reported months?
+-- Use population standard deviation because these 12 months are the entire
+-- window being described. Its unit is cents/kWh. Require 12 distinct calendar
+-- months with prices, so missing months or duplicates cannot skew comparisons.
+with latest as (
+    select max(month_start) as last_month from eia_retail_monthly
+), recent as (
+    select sales.*
+    from eia_retail_monthly as sales
+    cross join latest
+    where sales.sector_code = 'COM' and sales.price_cents_per_kwh is not null
+      and 12 * year(latest.last_month) + month(latest.last_month)
+          - (12 * year(sales.month_start) + month(sales.month_start))
+          between 0 and 11
+)
+select state_code, state_name, min(month_start) as window_start,
+       max(month_start) as window_end, count(*) as priced_months,
+       avg(price_cents_per_kwh) as mean_price_cents_per_kwh,
+       stddev_pop(price_cents_per_kwh) as volatility_cents_per_kwh
+from recent
+group by state_code, state_name
+having count(*) = 12 and count(distinct month_start) = 12
+order by volatility_cents_per_kwh desc, state_code;
+
+-- 5. Does reported price reconcile to revenue divided by sales?
+-- Both measures are in millions. Multiply dollars/kWh by 100 to get cents.
+-- Show uncheckable rows separately through the status field. Use EIA's
+-- two-decimal reported price precision for comparison and retain the raw gap.
+-- A difference warrants investigation of source rounding and methodology.
+with implied as (
+    select month_start, state_code, state_name, sector_code, price_cents_per_kwh,
+           sales_million_kwh, revenue_million_dollars,
+           case when sales_million_kwh > 0 and revenue_million_dollars is not null
+                then 100.0 * revenue_million_dollars / nullif(sales_million_kwh, 0)
+           end as implied_cents_per_kwh
+    from eia_retail_monthly
+), comparisons as (
+    select *, abs(implied_cents_per_kwh - price_cents_per_kwh) as absolute_gap,
+           case when implied_cents_per_kwh is null or price_cents_per_kwh is null
+                    then 'not comparable'
+                when round(implied_cents_per_kwh, 2) = round(price_cents_per_kwh, 2)
+                    then 'matches at 2 decimals'
+                else 'review difference' end as reconciliation_status
+    from implied
+)
+select *
+from comparisons
+order by case when reconciliation_status = 'not comparable' then 1 else 0 end,
+         absolute_gap desc nulls last, month_start, state_code, sector_code;
+
+-- 6. How have sales-weighted prices changed across sectors?
+-- The coverage count describes how many geographies supplied usable sales
+-- and revenue in each period. See 04_sector_trends.sql for the weighting.
+select month_start, sector_code, weighted_price_cents_per_kwh,
+       price_yoy_pct, benchmark_geographies
 from eia_sector_trends
 order by month_start, sector_code;
