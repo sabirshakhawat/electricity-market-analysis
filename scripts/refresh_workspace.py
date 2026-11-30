@@ -36,8 +36,8 @@ def fetch_page(params):
             time.sleep(2**attempt)
 
 
-def main():
-    key = get_settings().eia_api_key
+def fetch_retail_sales(key):
+    """Retrieve the full bounded history, including revisions to older months."""
     rows = []
     total = None
     while total is None or len(rows) < total:
@@ -71,6 +71,12 @@ def main():
     keys = [(r["period"], r["stateid"], r["sectorid"]) for r in rows]
     if len(set(keys)) != len(keys):
         raise ValueError("Duplicate month/state/sector keys")
+    return rows
+
+
+def main():
+    rows = fetch_retail_sales(get_settings().eia_api_key)
+    total = len(rows)
     data_dir = ROOT / "data"
     export_dir = ROOT / "exports"
     data_dir.mkdir(exist_ok=True)
