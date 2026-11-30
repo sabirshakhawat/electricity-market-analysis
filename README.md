@@ -1,16 +1,21 @@
 # EIA Electricity Market Analysis
 
-> **Active workflow: SQL-first analysis.** Start with
-> [the SQL workspace guide](docs/06_sql_first_workflow.md).
-> Managed Python ingestion supplies a local DuckDB database and Tableau CSV.
-> Your learning focus is SQL, data quality, metrics, visualization, and insights.
-> PostgreSQL, dbt, Airflow, generation mix, and weather remain future phases.
-> The historical roadmap below records the broader design; it does not describe
-> tools already implemented.
+The electricity price monitor pulls monthly retail data from the EIA API,
+validates coverage, publishes to Snowflake, and generates an HTML dashboard
+and Tableau-ready CSVs from SQL views. GitHub Actions defines a weekly refresh
+and a manual run. A Snowflake service user and repository settings are required
+to activate it. See the [Snowflake runbook](docs/07_snowflake_pipeline.md).
+
+The [local SQL workspace](docs/06_sql_first_workflow.md) remains available for
+practice. The original charter and learning roadmap below capture the earlier
+design. The deployed design in the runbook uses Snowflake SQL and GitHub Actions.
 
 ## A Guided End-to-End Analytics Pipeline Project
 
-This repository will become a recurring analytics pipeline that retrieves electricity data from the U.S. Energy Information Administration (EIA), stores the source data, transforms and tests it with SQL and dbt, analyzes state electricity markets, and refreshes a Tableau dashboard after the upstream data passes its quality checks.
+The project compares electricity prices across states and sectors. It shows
+the latest rankings, calendar-aligned year-over-year changes, and trends in
+the sales-weighted price. The dashboard and CSVs are generated from the same
+SQL results so the story is traceable back to the source.
 
 The pipeline—not a one-time notebook—is the main portfolio artifact.
 
@@ -87,7 +92,8 @@ Code examples will distinguish between:
 
 ## Current Status
 
-**Environment stage.** The project scope and learning framework are documented, the Python package is initialized, and its isolated development environment can be verified. API ingestion code has not been implemented yet.
+The local workspace and report can run against an EIA snapshot. The Snowflake
+workflow requires account setup and a successful manual run before activation.
 
 ## Authoritative References
 
